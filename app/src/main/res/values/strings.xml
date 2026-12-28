@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Soul of Muse</string>
+    <string name="accessibility_service_label">Soul of Muse Screen Reader</string>
+    <string name="accessibility_service_description">Phase 1 offline preview only: aapki screen ka text tree sirf isi app ke andar dikhata hai jab aap khud Preview ON karein. Abhi koi internet, tap, ya screenshot permission nahi hai.</string>
+
+    <string name="notification_channel_name">Active Preview Indicator</string>
+    <string name="notification_channel_description">Shows a persistent indicator and one-tap Stop button whenever local screen reading is ON.</string>
+    <string name="notification_preview_title">Soul of Muse — Local Preview ON (offline)</string>
+    <string name="notification_preview_text">Screen text is being previewed inside this app only. Zero network.</string>
+    <string name="notification_action_stop">STOP</string>
+</resources>

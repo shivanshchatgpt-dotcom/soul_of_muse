@@ -1,7 +1,8 @@
 # HYDRA Android (`soul_of_muse`) — Phase 0 Plan & Threat Model
 
-> **Status:** Phase 0 (Plan & Threat Model only — **no app code written yet**).
-> **Repository:** `shivanshchatgpt-dotcom/soul_of_muse`
+> **Status:** Phase 0 **Approved** · Phase 1 (Skeleton APK — offline, no network yet) in progress.
+> **Repository:** `shivanshchatgpt-dotcom/soul_of_muse` (public)
+> **App ID / Name:** `dev.hydra.soulofmuse` · **Soul of Muse**
 > **Target platform:** Android 11+ (`minSdk = 30`, `targetSdk = 35`) · Kotlin · Jetpack Compose
 > **No Tailscale. No user-run server. No laptop/PC/USB/ADB/root.**
 
@@ -335,13 +336,11 @@ When the agent finishes the handshake, the phone displays:
 
 ---
 
-## 12. Open Decisions Needed Before Starting Phase 1
+## 12. Approved Owner Decisions (Locked In Before Phase 1)
 
-Please confirm (or adjust) these before I write Phase 1 code:
-
-1. **Relay operator for Phase 3:** Who will host the stateless blind `wss://` relay endpoint for real-phone use (e.g., maintainer-operated service on Cloud Run / Cloudflare Workers / Fly.io, or an existing agent-platform endpoint)? *(Not needed to start Phase 1 or Phase 2, but needed before real-phone Phase 3 testing.)*
-2. **Non-relaxable approvals in `trusted` mode (recommended):** Should **paying, security settings, installing apps, and `soul_of_muse`'s own settings/approvals** remain *always* tap-to-approve even when the owner selects `trusted` mode for a session — while routine taps/typing/messages/posts can be relaxed per session?
-3. **Android package ID & visible app name:** Proposed `dev.hydra.soulofmuse` and display name **Soul of Muse** (`HYDRA Android`). Confirm or specify yours.
-4. **QR scanner camera permission:** Keep **zero `CAMERA` permission** (show QR on phone + copyable pairing code) vs. request `CAMERA` optionally only if scanning an agent-generated QR? *(Default recommendation: phone displays its own QR + copyable code, so the APK needs **zero `CAMERA` permission**!)*
-5. **Repo visibility & git pushes:** `shivanshchatgpt-dotcom/soul_of_muse` was created as a **public** repository (matching `HYDRA-`, `STRAWBERRY`, and `SCHOOL`), and I will **not push** until you explicitly say `push`. Let me know if you want it switched to private instead.
-6. **Banking unblock extra lock:** Require device lock/biometric confirmation (`BiometricPrompt` / PIN) when unblocking a banking/payment app, or warning screen + confirm checkbox only?
+1. **Relay operator for Phase 3:** Deferred until before Phase 3. Architecture keeps the relay strictly replaceable behind a transport interface and guarantees the relay sees **only ciphertext**.
+2. **`trusted` mode strictness:** **Confirmed.** Paying, security settings, app install, and `Soul of Muse`'s own approvals/settings remain **always tap-to-approve**, even when `trusted` mode is selected for a session.
+3. **Android package ID & display name:** **Confirmed:** `dev.hydra.soulofmuse` · **Soul of Muse**.
+4. **Camera permission:** **Confirmed: zero `CAMERA` permission.** The phone displays its own QR + copyable pairing code.
+5. **Repo visibility & git pushes:** Public (`shivanshchatgpt-dotcom/soul_of_muse`). Do **not** push to GitHub until the owner explicitly says `push`.
+6. **Banking unblock lock:** **Confirmed.** Unblocking a banking/payment app requires **device PIN / biometric** (`BiometricPrompt` with `BIOMETRIC_STRONG | DEVICE_CREDENTIAL`), not just a checkbox.
