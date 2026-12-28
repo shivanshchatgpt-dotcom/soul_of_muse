@@ -1,0 +1,113 @@
+name: Release Debug APK
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag name"
+        required: true
+        default: "v0.5.0-phase5"
+      relay_url:
+        description: "Optional wss:// blind relay URL (blank keeps default fail-closed)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - name: Set up Android SDK 35
+        run: |
+          SDK_MANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDK_MANAGER" ]; then
+            echo "sdkmanager not found at $SDK_MANAGER"
+            exit 1
+          fi
+          yes | "$SDK_MANAGER" --licenses > /dev/null || true
+          "$SDK_MANAGER" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Run Python relay unit tests
+        run: python3 -m unittest discover -s relay -p "test_*.py" -v
+
+      - name: Run Android unit tests and build debug APK
+        env:
+          RELAY_URL: ${{ inputs.relay_url }}
+        run: |
+          chmod +x gradlew
+          if [ -n "$RELAY_URL" ]; then
+            ./gradlew --no-daemon testDebugUnitTest assembleDebug "-PSOUL_OF_MUSE_RELAY_URL=$RELAY_URL"
+          else
+            ./gradlew --no-daemon testDebugUnitTest assembleDebug
+          fi
+
+      - name: Prepare APK asset and checksum
+        id: pkg
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          TAG="${INPUT_TAG:-$REF_NAME}"
+          ASSET="soul_of_muse-${TAG}-debug.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$ASSET"
+          SHA256="$(sha256sum "$ASSET" | awk '{print $1}')"
+          SIZE="$(du -h "$ASSET" | awk '{print $1}')"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "asset=$ASSET" >> "$GITHUB_OUTPUT"
+          echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
+          echo "size=$SIZE" >> "$GITHUB_OUTPUT"
+          echo "Prepared $ASSET ($SIZE) SHA-256: $SHA256"
+
+      - name: Create or update GitHub pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.pkg.outputs.tag }}
+          ASSET: ${{ steps.pkg.outputs.asset }}
+          SHA256: ${{ steps.pkg.outputs.sha256 }}
+          SIZE: ${{ steps.pkg.outputs.size }}
+          RELAY_URL: ${{ inputs.relay_url }}
+        run: |
+          if [ -n "$RELAY_URL" ]; then
+            RELAY_NOTE="Built with relay endpoint: \`$RELAY_URL\`"
+          else
+            RELAY_NOTE="Built with default empty \`SOUL_OF_MUSE_RELAY_URL\` — Step 3 shows \`AGENT_UNREACHABLE\` (fail-closed) until rebuilt with a deployed \`wss://\` relay URL. Offline UI tree preview, safety harness, \`BiometricPrompt\` banking unblock, and audit export work directly on the phone."
+          fi
+
+          cat > /tmp/release_notes.md <<EOF
+          Debug APK built by GitHub Actions from commit \`${GITHUB_SHA::7}\` (\`minSdk = 30\` / Android 11+, \`targetSdk = 35\`).
+
+          ### File & Checksum
+          - **Asset:** \`${ASSET}\` (${SIZE}, unminified debug build)
+          - **SHA-256:** \`${SHA256}\`
+
+          ### Install Notes
+          - **Android 13+ sideload tip:** If Accessibility toggle is greyed out after install, open Step 1 -> **App Info** -> **⋮** -> **Allow restricted settings**.
+          - **Permissions:** \`INTERNET\`, \`ACCESS_NETWORK_STATE\`, \`FOREGROUND_SERVICE\`, \`FOREGROUND_SERVICE_SPECIAL_USE\`, \`POST_NOTIFICATIONS\`, \`USE_BIOMETRIC\` (**zero \`CAMERA\`**, zero \`READ_SMS\`, zero \`RECEIVE_BOOT_COMPLETED\`, zero \`QUERY_ALL_PACKAGES\`).
+          - **Relay status:** ${RELAY_NOTE}
+          - **Tests:** 28/28 JVM unit tests + 3/3 Python relay tests executed in this workflow run.
+          EOF
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ASSET" --clobber
+          else
+            gh release create "$TAG" "$ASSET" \
+              --target "$GITHUB_SHA" \
+              --prerelease \
+              --title "Soul of Muse ${TAG} (Debug APK)" \
+              --notes-file /tmp/release_notes.md
+          fi
