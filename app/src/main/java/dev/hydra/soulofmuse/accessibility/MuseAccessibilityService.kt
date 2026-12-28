@@ -37,13 +37,14 @@ class MuseAccessibilityService : AccessibilityService(), PreviewStateHolder.Serv
     private val stopPreviewReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == ACTION_STOP_PREVIEW) {
-                PreviewStateHolder.stopImmediately()
+                dev.hydra.soulofmuse.safety.SafetyRuntime.triggerKill("notification")
             }
         }
     }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        instance = this
         ensureNotificationChannel()
         if (!stopReceiverRegistered) {
             ContextCompat.registerReceiver(
@@ -181,6 +182,7 @@ class MuseAccessibilityService : AccessibilityService(), PreviewStateHolder.Serv
     }
 
     private fun cleanup() {
+        instance = null
         cancelScheduledCapture()
         cancelPreviewNotification()
         if (stopReceiverRegistered) {
@@ -195,6 +197,10 @@ class MuseAccessibilityService : AccessibilityService(), PreviewStateHolder.Serv
     }
 
     companion object {
+        @Volatile
+        var instance: MuseAccessibilityService? = null
+            private set
+
         private const val CHANNEL_ID = "soul_of_muse_preview_indicator"
         private const val NOTIFICATION_ID = 1001
         private const val DEBOUNCE_MS = 400L

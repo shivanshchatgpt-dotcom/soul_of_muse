@@ -3,13 +3,14 @@ package dev.hydra.soulofmuse
 import android.Manifest
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -26,24 +27,32 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.hydra.soulofmuse.accessibility.PreviewStateHolder
+import dev.hydra.soulofmuse.safety.SafetyRuntime
+import dev.hydra.soulofmuse.safety.SessionMode
+import dev.hydra.soulofmuse.ui.ApprovalDialog
+import dev.hydra.soulofmuse.ui.SafetyAndTestScreen
 import dev.hydra.soulofmuse.ui.SetupScreen
 import dev.hydra.soulofmuse.ui.TreePreviewScreen
 import dev.hydra.soulofmuse.ui.theme.SoulOfMuseTheme
+import dev.hydra.soulofmuse.util.BiometricUnblockHelper
 import dev.hydra.soulofmuse.util.SystemSettingsHelper
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        SafetyRuntime.init(this)
         enableEdgeToEdge()
         setContent {
             SoulOfMuseTheme {
-                SoulOfMuseApp()
+                SoulOfMuseApp(activity = this)
             }
         }
     }
@@ -51,7 +60,7 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SoulOfMuseApp() {
+private fun SoulOfMuseApp(activity: FragmentActivity) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -68,13 +77,41 @@ private fun SoulOfMuseApp() {
     val latestSnapshot by PreviewStateHolder.latestSnapshot.collectAsStateWithLifecycle()
     val statusMessage by PreviewStateHolder.statusMessage.collectAsStateWithLifecycle()
 
+    val session by SafetyRuntime.session.collectAsStateWithLifecycle()
+    val blockedApps by SafetyRuntime.blockedApps.collectAsStateWithLifecycle()
+    val auditEntries by SafetyRuntime.auditEntries.collectAsStateWithLifecycle()
+    val pendingApprovals by SafetyRuntime.approvalGate.pending.collectAsStateWithLifecycle()
+
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) { granted ->
         notificationsEnabled = granted && SystemSettingsHelper.isNotificationPermissionGranted(context)
     }
 
-    // Re-check system permission toggles whenever the owner returns from Settings.
+    val exportAuditLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/x-ndjson"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            val content = SafetyRuntime.auditLog.exportJsonLines()
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(content.toByteArray(Charsets.UTF_8))
+            }
+        }.onSuccess {
+            Toast.makeText(
+                context,
+                "Audit log exported. Keep this file private.",
+                Toast.LENGTH_LONG,
+            ).show()
+        }.onFailure { err ->
+            Toast.makeText(
+                context,
+                "Export failed: ${err.message}",
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+    }
+
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -86,22 +123,30 @@ private fun SoulOfMuseApp() {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    val activeTitle = when {
+        session.mode != SessionMode.OFF -> "Soul of Muse · ${session.mode.name}"
+        isPreviewEnabled -> "Soul of Muse · Preview ON"
+        else -> "Soul of Muse"
+    }
+
+    val activeIndicator = session.mode != SessionMode.OFF || isPreviewEnabled
+
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
                     Text(
-                        text = if (isPreviewEnabled) "Soul of Muse · ON (offline)" else "Soul of Muse",
+                        text = activeTitle,
                         fontWeight = FontWeight.Bold,
                     )
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = if (isPreviewEnabled) {
+                    containerColor = if (activeIndicator) {
                         MaterialTheme.colorScheme.primaryContainer
                     } else {
                         MaterialTheme.colorScheme.background
                     },
-                    titleContentColor = if (isPreviewEnabled) {
+                    titleContentColor = if (activeIndicator) {
                         MaterialTheme.colorScheme.onPrimaryContainer
                     } else {
                         MaterialTheme.colorScheme.onBackground
@@ -115,8 +160,8 @@ private fun SoulOfMuseApp() {
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
                     icon = {
-                        androidx.compose.material3.Icon(
-                            painter = androidx.compose.ui.res.painterResource(R.drawable.ic_tab_setup),
+                        Icon(
+                            painter = painterResource(R.drawable.ic_tab_setup),
                             contentDescription = "Setup",
                         )
                     },
@@ -126,12 +171,23 @@ private fun SoulOfMuseApp() {
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
                     icon = {
-                        androidx.compose.material3.Icon(
-                            painter = androidx.compose.ui.res.painterResource(R.drawable.ic_tab_tree),
+                        Icon(
+                            painter = painterResource(R.drawable.ic_tab_tree),
                             contentDescription = "UI Tree",
                         )
                     },
                     label = { Text("UI Tree") },
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 2,
+                    onClick = { selectedTab = 2 },
+                    icon = {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_tab_safety),
+                            contentDescription = "Safety",
+                        )
+                    },
+                    label = { Text("Safety") },
                 )
             }
         },
@@ -165,12 +221,55 @@ private fun SoulOfMuseApp() {
                 snapshot = latestSnapshot,
                 onTogglePreview = { enabled -> PreviewStateHolder.setPreviewEnabled(enabled) },
                 onReadNow = { PreviewStateHolder.refreshSnapshotNow() },
-                onStopImmediately = { PreviewStateHolder.stopImmediately() },
+                onStopImmediately = { SafetyRuntime.triggerKill("in_app_preview_stop") },
                 onOpenAccessibilitySettings = {
                     SystemSettingsHelper.openAccessibilitySettings(context)
                 },
                 modifier = contentModifier,
             )
+
+            2 -> SafetyAndTestScreen(
+                session = session,
+                blockedApps = blockedApps,
+                auditEntries = auditEntries,
+                onSelectMode = { mode -> SafetyRuntime.setSessionMode(mode) },
+                onToggleClipboardOptIn = { enabled -> SafetyRuntime.setClipboardOptIn(enabled) },
+                onKill = { SafetyRuntime.triggerKill("in_app_kill") },
+                onBlockPackage = { pkg -> SafetyRuntime.blockPackage(pkg) },
+                onRequestUnblock = { pkg ->
+                    val needsBiometric = blockedApps.requiresBiometricToUnblock(pkg)
+                    if (needsBiometric) {
+                        BiometricUnblockHelper.authenticateToUnblock(
+                            activity = activity,
+                            appLabel = pkg,
+                            onSuccess = {
+                                SafetyRuntime.unblockPackage(pkg, biometricVerified = true)
+                                Toast.makeText(context, "Unblocked $pkg.", Toast.LENGTH_SHORT).show()
+                            },
+                            onFailure = { msg ->
+                                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                            },
+                        )
+                    } else {
+                        SafetyRuntime.unblockPackage(pkg, biometricVerified = false)
+                        Toast.makeText(context, "Unblocked $pkg.", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                onExportAudit = {
+                    exportAuditLauncher.launch("soul_of_muse_audit.jsonl")
+                },
+                onClearAudit = { SafetyRuntime.clearAudit() },
+                modifier = contentModifier,
+            )
         }
+    }
+
+    val nextApproval = pendingApprovals.firstOrNull()
+    if (nextApproval != null) {
+        ApprovalDialog(
+            approval = nextApproval,
+            onApprove = { SafetyRuntime.approvalGate.decide(nextApproval.id, true) },
+            onDeny = { SafetyRuntime.approvalGate.decide(nextApproval.id, false) },
+        )
     }
 }

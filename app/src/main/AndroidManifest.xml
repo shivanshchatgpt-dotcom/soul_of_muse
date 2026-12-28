@@ -1,14 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!--
-        Phase 1 strictly requests minimal permissions:
-        - NO INTERNET (offline skeleton — networking arrives in Phase 3)
-        - NO CAMERA (phone shows QR + code; never scans)
+        Phase 2 strictly keeps network OFF:
+        - NO INTERNET (networking enters in Phase 3)
+        - NO CAMERA (phone displays QR + code; never scans)
         - NO RECEIVE_BOOT_COMPLETED (control always starts OFF)
-        - NO SYSTEM_ALERT_WINDOW / READ_SMS / QUERY_ALL_PACKAGES
+        - NO QUERY_ALL_PACKAGES (scoped MAIN/LAUNCHER queries below)
+        - NO SYSTEM_ALERT_WINDOW / READ_SMS
     -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission
+        android:name="android.permission.USE_FINGERPRINT"
+        tools:node="remove" />
+
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
 
     <application
         android:allowBackup="false"
