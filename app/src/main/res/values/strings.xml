@@ -13,4 +13,5 @@
     <string name="notification_session_channel_name">Active Agent Session</string>
     <string name="notification_session_channel_description">Always visible while an encrypted agent session is connecting or connected, with one-tap KILL.</string>
     <string name="notification_action_kill">KILL</string>
+    <string name="notification_listener_label">Soul of Muse Notifications (Optional)</string>
 </resources>

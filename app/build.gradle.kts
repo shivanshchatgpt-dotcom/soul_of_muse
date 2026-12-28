@@ -11,8 +11,8 @@ android {
         applicationId = "dev.hydra.soulofmuse"
         minSdk = 30
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3.0-phase3"
+        versionCode = 4
+        versionName = "0.4.0-phase4"
         // Replaceable blind relay URL (empty by default -> AGENT_UNREACHABLE fail-closed).
         val relayUrl = (project.findProperty("SOUL_OF_MUSE_RELAY_URL") as? String).orEmpty()
         buildConfigField("String", "DEFAULT_RELAY_URL", "\"$relayUrl\"")

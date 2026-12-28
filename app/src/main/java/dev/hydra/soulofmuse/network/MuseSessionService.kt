@@ -51,6 +51,8 @@ class MuseSessionService : Service() {
     override fun onCreate() {
         super.onCreate()
         SafetyRuntime.init(this)
+        val dispatcher = dev.hydra.soulofmuse.tools.AndroidDeviceBridge.createDispatcher(this)
+        SessionRuntime.relayManager.onEncryptedRequest = { json -> dispatcher.dispatch(json) }
         ensureChannel()
         if (!killReceiverRegistered) {
             ContextCompat.registerReceiver(

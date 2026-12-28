@@ -21,3 +21,5 @@ Thumbs.db
 # Logs & temporary files
 *.log
 *.hprof
+__pycache__/
+*.pyc

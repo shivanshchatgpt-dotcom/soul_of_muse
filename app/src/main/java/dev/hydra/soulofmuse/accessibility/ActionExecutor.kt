@@ -42,6 +42,7 @@ object ActionExecutor {
         x: Float,
         y: Float,
         bypassOwnAppForLocalSelfTest: Boolean = false,
+        preAuthorized: Boolean = false,
     ): ActionResult = performGesturePoint(
         service = service,
         tool = ToolKind.TAP,
@@ -49,6 +50,7 @@ object ActionExecutor {
         y = y,
         durationMs = 80L,
         bypassOwnAppForLocalSelfTest = bypassOwnAppForLocalSelfTest,
+        preAuthorized = preAuthorized,
     )
 
     suspend fun performLongPress(
@@ -57,6 +59,7 @@ object ActionExecutor {
         y: Float,
         durationMs: Long = 650L,
         bypassOwnAppForLocalSelfTest: Boolean = false,
+        preAuthorized: Boolean = false,
     ): ActionResult = performGesturePoint(
         service = service,
         tool = ToolKind.LONG_PRESS,
@@ -64,6 +67,7 @@ object ActionExecutor {
         y = y,
         durationMs = durationMs.coerceIn(450L, 2_000L),
         bypassOwnAppForLocalSelfTest = bypassOwnAppForLocalSelfTest,
+        preAuthorized = preAuthorized,
     )
 
     suspend fun performSwipe(
@@ -74,17 +78,21 @@ object ActionExecutor {
         endY: Float,
         durationMs: Long = 300L,
         bypassOwnAppForLocalSelfTest: Boolean = false,
+        preAuthorized: Boolean = false,
     ): ActionResult {
+        if (SafetyRuntime.killSwitch.isKilled()) return ActionResult(false, "KILLED", "Session was killed.")
         val ctx = captureContext(service)
-        val request = PolicyRequest(
-            tool = ToolKind.SWIPE,
-            activePackage = ctx.activePackage,
-            visibleWindowPackages = ctx.windowPackages,
-            visibleScreenTexts = ctx.visibleTexts,
-            bypassOwnAppGuardForLocalSelfTest = bypassOwnAppForLocalSelfTest,
-        )
-        val gate = authorize(request, "swipe (${startX.toInt()},${startY.toInt()})->(${endX.toInt()},${endY.toInt()})")
-        if (gate != null) return gate
+        if (!preAuthorized) {
+            val request = PolicyRequest(
+                tool = ToolKind.SWIPE,
+                activePackage = ctx.activePackage,
+                visibleWindowPackages = ctx.windowPackages,
+                visibleScreenTexts = ctx.visibleTexts,
+                bypassOwnAppGuardForLocalSelfTest = bypassOwnAppForLocalSelfTest,
+            )
+            val gate = authorize(request, "swipe (${startX.toInt()},${startY.toInt()})->(${endX.toInt()},${endY.toInt()})")
+            if (gate != null) return gate
+        }
 
         val path = Path().apply {
             moveTo(startX, startY)
@@ -106,7 +114,9 @@ object ActionExecutor {
         screenWidth: Int,
         screenHeight: Int,
         bypassOwnAppForLocalSelfTest: Boolean = false,
+        preAuthorized: Boolean = false,
     ): ActionResult {
+        if (SafetyRuntime.killSwitch.isKilled()) return ActionResult(false, "KILLED", "Session was killed.")
         val midX = screenWidth / 2f
         val (sx, sy, ex, ey) = when (direction.lowercase()) {
             "down" -> listOf(midX, screenHeight * 0.72f, midX, screenHeight * 0.28f)
@@ -116,15 +126,17 @@ object ActionExecutor {
             else -> return ActionResult(false, "INVALID_DIRECTION", "Direction must be up, down, left, or right.")
         }
         val ctx = captureContext(service)
-        val request = PolicyRequest(
-            tool = ToolKind.SCROLL,
-            activePackage = ctx.activePackage,
-            visibleWindowPackages = ctx.windowPackages,
-            visibleScreenTexts = ctx.visibleTexts,
-            bypassOwnAppGuardForLocalSelfTest = bypassOwnAppForLocalSelfTest,
-        )
-        val gate = authorize(request, "scroll $direction")
-        if (gate != null) return gate
+        if (!preAuthorized) {
+            val request = PolicyRequest(
+                tool = ToolKind.SCROLL,
+                activePackage = ctx.activePackage,
+                visibleWindowPackages = ctx.windowPackages,
+                visibleScreenTexts = ctx.visibleTexts,
+                bypassOwnAppGuardForLocalSelfTest = bypassOwnAppForLocalSelfTest,
+            )
+            val gate = authorize(request, "scroll $direction")
+            if (gate != null) return gate
+        }
 
         val path = Path().apply {
             moveTo(sx, sy)
@@ -145,7 +157,9 @@ object ActionExecutor {
         text: String,
         targetHint: String? = null,
         bypassOwnAppForLocalSelfTest: Boolean = false,
+        preAuthorized: Boolean = false,
     ): ActionResult {
+        if (SafetyRuntime.killSwitch.isKilled()) return ActionResult(false, "KILLED", "Session was killed.")
         val ctx = captureContext(service)
         val focusedNode = try {
             service.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
@@ -154,30 +168,40 @@ object ActionExecutor {
         }
         try {
             val focusedSnapshot = focusedNode?.let { toSnapshot(it) }
-            val request = PolicyRequest(
-                tool = ToolKind.TYPE_TEXT,
-                activePackage = ctx.activePackage,
-                visibleWindowPackages = ctx.windowPackages,
-                targetNode = focusedSnapshot,
-                targetTextHint = targetHint,
-                typedText = text,
-                visibleScreenTexts = ctx.visibleTexts,
-                bypassOwnAppGuardForLocalSelfTest = bypassOwnAppForLocalSelfTest,
-            )
-            val gate = authorize(
-                request = request,
-                detail = "type_text (${text.length} chars) into ${ctx.activePackage}",
-                isSensitiveText = focusedSnapshot?.isPassword == true ||
-                    UiTreeSanitizer.isSensitiveInput(
-                        isPassword = focusedSnapshot?.isPassword == true,
-                        isEditable = true,
-                        inputType = focusedSnapshot?.inputType ?: 0,
-                        viewIdResourceName = focusedSnapshot?.viewIdResourceName,
-                        hintText = focusedSnapshot?.hintText ?: targetHint,
-                        contentDescription = focusedSnapshot?.contentDescription,
-                    ),
-            )
-            if (gate != null) return gate
+            // Defense-in-depth: ALWAYS refuse password/OTP/PIN/card input even if preAuthorized.
+            val isPasswordTarget = focusedSnapshot?.isPassword == true ||
+                UiTreeSanitizer.isSensitiveInput(
+                    isPassword = focusedSnapshot?.isPassword == true,
+                    isEditable = true,
+                    inputType = focusedSnapshot?.inputType ?: 0,
+                    viewIdResourceName = focusedSnapshot?.viewIdResourceName,
+                    hintText = focusedSnapshot?.hintText ?: targetHint,
+                    contentDescription = focusedSnapshot?.contentDescription,
+                )
+            if (isPasswordTarget) {
+                SafetyRuntime.recordAudit(
+                    "type_text",
+                    ctx.activePackage,
+                    AuditOutcome.PASSWORD_REFUSED,
+                    "Refused secret field input",
+                    isSensitiveText = true,
+                )
+                return ActionResult(false, "PASSWORD_FIELD_REFUSED", "Refused: never type into password, OTP, PIN, CVV, or secret fields.")
+            }
+            if (!preAuthorized) {
+                val request = PolicyRequest(
+                    tool = ToolKind.TYPE_TEXT,
+                    activePackage = ctx.activePackage,
+                    visibleWindowPackages = ctx.windowPackages,
+                    targetNode = focusedSnapshot,
+                    targetTextHint = targetHint,
+                    typedText = text,
+                    visibleScreenTexts = ctx.visibleTexts,
+                    bypassOwnAppGuardForLocalSelfTest = bypassOwnAppForLocalSelfTest,
+                )
+                val gate = authorize(request, "type_text (${text.length} chars) into ${ctx.activePackage}")
+                if (gate != null) return gate
+            }
 
             if (focusedNode == null) {
                 return ActionResult(false, "NO_FOCUSED_INPUT", "Tap a non-password text field first.")
@@ -216,19 +240,23 @@ object ActionExecutor {
         service: AccessibilityService,
         key: String,
         bypassOwnAppForLocalSelfTest: Boolean = false,
+        preAuthorized: Boolean = false,
     ): ActionResult {
+        if (SafetyRuntime.killSwitch.isKilled()) return ActionResult(false, "KILLED", "Session was killed.")
         val ctx = captureContext(service)
         val normalized = key.lowercase().trim()
-        val request = PolicyRequest(
-            tool = ToolKind.KEY,
-            activePackage = ctx.activePackage,
-            visibleWindowPackages = ctx.windowPackages,
-            targetTextHint = normalized,
-            visibleScreenTexts = ctx.visibleTexts,
-            bypassOwnAppGuardForLocalSelfTest = bypassOwnAppForLocalSelfTest,
-        )
-        val gate = authorize(request, "key $normalized")
-        if (gate != null) return gate
+        if (!preAuthorized) {
+            val request = PolicyRequest(
+                tool = ToolKind.KEY,
+                activePackage = ctx.activePackage,
+                visibleWindowPackages = ctx.windowPackages,
+                targetTextHint = normalized,
+                visibleScreenTexts = ctx.visibleTexts,
+                bypassOwnAppGuardForLocalSelfTest = bypassOwnAppForLocalSelfTest,
+            )
+            val gate = authorize(request, "key $normalized")
+            if (gate != null) return gate
+        }
 
         val globalAction = when (normalized) {
             "back" -> AccessibilityService.GLOBAL_ACTION_BACK
@@ -250,17 +278,23 @@ object ActionExecutor {
         service: AccessibilityService?,
         packageName: String,
         bypassOwnAppForLocalSelfTest: Boolean = false,
+        preAuthorized: Boolean = false,
     ): ActionResult {
+        if (SafetyRuntime.killSwitch.isKilled()) return ActionResult(false, "KILLED", "Session was killed.")
         val ctx = service?.let { captureContext(it) } ?: VisibleContext("", emptyList(), emptyList())
-        val request = PolicyRequest(
-            tool = ToolKind.OPEN_APP,
-            activePackage = ctx.activePackage,
-            visibleWindowPackages = ctx.windowPackages,
-            targetPackage = packageName,
-            bypassOwnAppGuardForLocalSelfTest = bypassOwnAppForLocalSelfTest,
-        )
-        val gate = authorize(request, "open_app $packageName")
-        if (gate != null) return gate
+        if (!preAuthorized) {
+            val request = PolicyRequest(
+                tool = ToolKind.OPEN_APP,
+                activePackage = ctx.activePackage,
+                visibleWindowPackages = ctx.windowPackages,
+                targetPackage = packageName,
+                bypassOwnAppGuardForLocalSelfTest = bypassOwnAppForLocalSelfTest,
+            )
+            val gate = authorize(request, "open_app $packageName")
+            if (gate != null) return gate
+        } else if (SafetyRuntime.blockedApps.value.isBlocked(packageName)) {
+            return ActionResult(false, "BLOCKED_APP", "Refused: '$packageName' is blocked.")
+        }
 
         val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)
             ?: return ActionResult(false, "APP_NOT_FOUND", "No launchable activity for $packageName.")
@@ -298,19 +332,25 @@ object ActionExecutor {
         y: Float,
         durationMs: Long,
         bypassOwnAppForLocalSelfTest: Boolean,
+        preAuthorized: Boolean,
     ): ActionResult {
+        if (SafetyRuntime.killSwitch.isKilled()) {
+            return ActionResult(false, "KILLED", "Session was killed.")
+        }
         val ctx = captureContext(service)
-        val targetNode = findNodeAt(service, x.toInt(), y.toInt())
-        val request = PolicyRequest(
-            tool = tool,
-            activePackage = ctx.activePackage,
-            visibleWindowPackages = ctx.windowPackages,
-            targetNode = targetNode,
-            visibleScreenTexts = ctx.visibleTexts,
-            bypassOwnAppGuardForLocalSelfTest = bypassOwnAppForLocalSelfTest,
-        )
-        val gate = authorize(request, "${tool.name.lowercase()} (${x.toInt()},${y.toInt()})")
-        if (gate != null) return gate
+        if (!preAuthorized) {
+            val targetNode = findNodeAt(service, x.toInt(), y.toInt())
+            val request = PolicyRequest(
+                tool = tool,
+                activePackage = ctx.activePackage,
+                visibleWindowPackages = ctx.windowPackages,
+                targetNode = targetNode,
+                visibleScreenTexts = ctx.visibleTexts,
+                bypassOwnAppGuardForLocalSelfTest = bypassOwnAppForLocalSelfTest,
+            )
+            val gate = authorize(request, "${tool.name.lowercase()} (${x.toInt()},${y.toInt()})")
+            if (gate != null) return gate
+        }
 
         val path = Path().apply { moveTo(x, y) }
         val ok = dispatchStroke(service, path, durationMs)
