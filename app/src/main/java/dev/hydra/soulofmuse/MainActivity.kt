@@ -82,6 +82,13 @@ private fun SoulOfMuseApp(activity: FragmentActivity) {
     val auditEntries by SafetyRuntime.auditEntries.collectAsStateWithLifecycle()
     val pendingApprovals by SafetyRuntime.approvalGate.pending.collectAsStateWithLifecycle()
 
+    val connectionState by dev.hydra.soulofmuse.network.SessionRuntime.relayManager.connectionState.collectAsStateWithLifecycle()
+    val statusDetail by dev.hydra.soulofmuse.network.SessionRuntime.relayManager.statusDetail.collectAsStateWithLifecycle()
+    val pairingDisplayCode by dev.hydra.soulofmuse.network.SessionRuntime.relayManager.activePairingDisplayCode.collectAsStateWithLifecycle()
+    val pairingQrPayload by dev.hydra.soulofmuse.network.SessionRuntime.relayManager.activePairingQrPayload.collectAsStateWithLifecycle()
+    val pendingAgentApproval by dev.hydra.soulofmuse.network.SessionRuntime.relayManager.pendingAgentApproval.collectAsStateWithLifecycle()
+    val pairedAgentLabel by dev.hydra.soulofmuse.network.SessionRuntime.relayManager.pairedAgentLabel.collectAsStateWithLifecycle()
+
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) { granted ->
@@ -129,7 +136,9 @@ private fun SoulOfMuseApp(activity: FragmentActivity) {
         else -> "Soul of Muse"
     }
 
-    val activeIndicator = session.mode != SessionMode.OFF || isPreviewEnabled
+    val activeIndicator = session.mode != SessionMode.OFF ||
+        isPreviewEnabled ||
+        connectionState == dev.hydra.soulofmuse.network.ConnectionState.CONNECTED
 
     Scaffold(
         topBar = {
@@ -197,6 +206,12 @@ private fun SoulOfMuseApp(activity: FragmentActivity) {
             0 -> SetupScreen(
                 accessibilityEnabled = accessibilityEnabled || isServiceConnected,
                 notificationsEnabled = notificationsEnabled,
+                connectionState = connectionState,
+                statusDetail = statusDetail,
+                pairingDisplayCode = pairingDisplayCode,
+                pairingQrPayload = pairingQrPayload,
+                pendingAgentApproval = pendingAgentApproval,
+                pairedAgentLabel = pairedAgentLabel,
                 onOpenAccessibilitySettings = {
                     SystemSettingsHelper.openAccessibilitySettings(context)
                 },
@@ -209,6 +224,27 @@ private fun SoulOfMuseApp(activity: FragmentActivity) {
                     } else {
                         notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                     }
+                },
+                onStartPairing = {
+                    dev.hydra.soulofmuse.network.SessionRuntime.relayManager.startNewPairing()
+                    if (dev.hydra.soulofmuse.network.RelayConfig.isConfigured()) {
+                        androidx.core.content.ContextCompat.startForegroundService(
+                            context,
+                            android.content.Intent(
+                                context,
+                                dev.hydra.soulofmuse.network.MuseSessionService::class.java,
+                            ),
+                        )
+                    }
+                },
+                onApproveAgent = {
+                    dev.hydra.soulofmuse.network.SessionRuntime.relayManager.approvePendingAgent(SessionMode.VIEW_ONLY)
+                },
+                onRejectAgent = {
+                    dev.hydra.soulofmuse.network.SessionRuntime.relayManager.rejectPendingAgent()
+                },
+                onRevokeAgent = {
+                    dev.hydra.soulofmuse.network.SessionRuntime.relayManager.revokeAndClearPairing()
                 },
                 onOpenTreePreview = { selectedTab = 1 },
                 modifier = contentModifier,

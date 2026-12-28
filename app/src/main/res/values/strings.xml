@@ -2,11 +2,15 @@
 <resources>
     <string name="app_name">Soul of Muse</string>
     <string name="accessibility_service_label">Soul of Muse Screen Reader</string>
-    <string name="accessibility_service_description">Phase 1 offline preview only: aapki screen ka text tree sirf isi app ke andar dikhata hai jab aap khud Preview ON karein. Abhi koi internet, tap, ya screenshot permission nahi hai.</string>
+    <string name="accessibility_service_description">Soul of Muse lets your approved AI agent read and act on your screen only when you turn a session ON. Off by default; banking/payment apps stay blocked and passwords are refused.</string>
 
     <string name="notification_channel_name">Active Preview Indicator</string>
     <string name="notification_channel_description">Shows a persistent indicator and one-tap Stop button whenever local screen reading is ON.</string>
     <string name="notification_preview_title">Soul of Muse — Local Preview ON (offline)</string>
-    <string name="notification_preview_text">Screen text is being previewed inside this app only. Zero network.</string>
+    <string name="notification_preview_text">Screen text is being previewed inside this app only.</string>
     <string name="notification_action_stop">STOP</string>
+
+    <string name="notification_session_channel_name">Active Agent Session</string>
+    <string name="notification_session_channel_description">Always visible while an encrypted agent session is connecting or connected, with one-tap KILL.</string>
+    <string name="notification_action_kill">KILL</string>
 </resources>

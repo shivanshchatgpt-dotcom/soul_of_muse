@@ -3,13 +3,18 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <!--
-        Phase 2 strictly keeps network OFF:
-        - NO INTERNET (networking enters in Phase 3)
-        - NO CAMERA (phone displays QR + code; never scans)
-        - NO RECEIVE_BOOT_COMPLETED (control always starts OFF)
-        - NO QUERY_ALL_PACKAGES (scoped MAIN/LAUNCHER queries below)
-        - NO SYSTEM_ALERT_WINDOW / READ_SMS
+        Phase 3 permissions (strictly minimal — zero CAMERA, zero boot auto-start, zero SMS):
+        - INTERNET: outbound TLS WebSocket (wss://) to replaceable blind relay.
+        - ACCESS_NETWORK_STATE: detect Wi-Fi / mobile switches and AGENT_UNREACHABLE.
+        - FOREGROUND_SERVICE + FOREGROUND_SERVICE_SPECIAL_USE: keep active encrypted session
+          visible in notification shade with one-tap KILL (avoids API 35 dataSync 6h cap).
+        - POST_NOTIFICATIONS: active indicator, KILL action, approval alerts.
+        - USE_BIOMETRIC: PIN/biometric gate when unblocking banking/payment apps.
     -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission
         android:name="android.permission.USE_FINGERPRINT"
@@ -28,6 +33,7 @@
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.SoulOfMuse">
@@ -42,6 +48,15 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <service
+            android:name=".network.MuseSessionService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-initiated end-to-end encrypted outbound session connecting phone to owner's paired AI agent with persistent indicator and one-tap kill switch." />
+        </service>
 
         <service
             android:name=".accessibility.MuseAccessibilityService"

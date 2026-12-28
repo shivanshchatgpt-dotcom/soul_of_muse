@@ -11,8 +11,11 @@ android {
         applicationId = "dev.hydra.soulofmuse"
         minSdk = 30
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0-phase2"
+        versionCode = 3
+        versionName = "0.3.0-phase3"
+        // Replaceable blind relay URL (empty by default -> AGENT_UNREACHABLE fail-closed).
+        val relayUrl = (project.findProperty("SOUL_OF_MUSE_RELAY_URL") as? String).orEmpty()
+        buildConfigField("String", "DEFAULT_RELAY_URL", "\"$relayUrl\"")
     }
 
     buildTypes {
@@ -40,6 +43,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     composeOptions {
@@ -68,6 +72,8 @@ dependencies {
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
+    implementation(libs.okhttp)
+    implementation(libs.zxing.core)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 
